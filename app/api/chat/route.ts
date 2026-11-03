@@ -1,29 +1,31 @@
-import { google, type GoogleLanguageModelOptions } from "@ai-sdk/google";
-import {
-  convertToModelMessages,
-  createUIMessageStreamResponse,
-  isStepCount,
-  streamText,
-  toUIMessageStream,
-  type UIMessage,
-} from "ai";
-import { assistantConfig, buildInstructions } from "@/lib/assistant";
-import { createAssistantTools } from "@/lib/assistant-tools";
+import { createAgentUIStreamResponse, type UIMessage } from "ai";
+import { createPortfolioAgent } from "@/lib/agent/agent";
+import { assistantConfig } from "@/lib/assistant";
 import { clientIp } from "@/lib/rate-limit";
 import { isValidTimeZone } from "@/lib/timezone";
 
-// Allow streaming responses up to 30 seconds.
-export const maxDuration = 30;
-
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
-
-// `thinkingLevel` only exists on Gemini 3+; older models keep their default thinking.
-const googleOptions: GoogleLanguageModelOptions = /^gemini-[12]\./.test(MODEL)
-  ? {}
-  : { thinkingConfig: { thinkingLevel: "minimal" } };
+// Plan drafting and lead checks make their own model calls inside a turn.
+export const maxDuration = 60;
 
 function textLength(message: UIMessage): number {
   return message.parts.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
+}
+
+/**
+ * Drops tool calls that never finished (e.g. the visitor pressed stop, or a
+ * restored chat was saved mid-stream); the model can't continue from those.
+ * Approval states are kept so approve/deny flows still resume.
+ */
+function withoutUnfinishedToolCalls(message: UIMessage): UIMessage {
+  return {
+    ...message,
+    parts: message.parts.filter(
+      (part) =>
+        !("state" in part) ||
+        !(part.type.startsWith("tool-") || part.type === "dynamic-tool") ||
+        (part.state !== "input-streaming" && part.state !== "input-available"),
+    ),
+  };
 }
 
 export async function POST(req: Request) {
@@ -54,27 +56,22 @@ export async function POST(req: Request) {
     return Response.json({ error: "That message is too long." }, { status: 413 });
   }
 
-  const tools = createAssistantTools({ ip: clientIp(req) });
-  const result = streamText({
-    model: google(MODEL),
-    instructions: buildInstructions(new Date(), visitorTimeZone),
-    // Only the most recent turns are needed for context; this also caps cost.
-    messages: await convertToModelMessages(messages.slice(-assistantConfig.maxMessages), {
-      tools,
-      ignoreIncompleteToolCalls: true,
-    }),
-    tools,
-    // Booking emails go out only after the visitor presses "Send request" in the chat.
-    toolApproval: { requestAppointment: "user-approval" },
-    // Optional: signs approvals so a tampered client can't forge one.
-    experimental_toolApprovalSecret: process.env.TOOL_APPROVAL_SECRET || undefined,
-    // Lets the model reply after a tool result instead of stopping at the tool call.
-    stopWhen: isStepCount(4),
-    maxOutputTokens: 800,
-    providerOptions: { google: googleOptions },
-  });
-
-  return createUIMessageStreamResponse({
-    stream: toUIMessageStream({ stream: result.stream }),
-  });
+  const agent = createPortfolioAgent({ ip: clientIp(req), visitorTimeZone });
+  try {
+    return await createAgentUIStreamResponse({
+      agent,
+      // Stop working when the visitor leaves, and never hang past the function's budget.
+      abortSignal: req.signal,
+      timeout: { totalMs: 55_000, chunkMs: 25_000 },
+      // Only the most recent turns are needed for context; this also caps cost.
+      uiMessages: messages.slice(-assistantConfig.maxMessages).map(withoutUnfinishedToolCalls),
+    });
+  } catch (error) {
+    // Usually a chat restored from an older version of the site.
+    console.error("[chat] Could not start the agent:", error);
+    return Response.json(
+      { error: "This conversation can't be continued. Please start a new chat." },
+      { status: 400 },
+    );
+  }
 }

@@ -1,4 +1,5 @@
 import type { ContactFields } from "@/lib/contact";
+import type { ProjectPlan } from "@/lib/agent/tools/plan";
 import { siteConfig } from "@/lib/site";
 
 /*
@@ -217,5 +218,113 @@ ${button(`${siteConfig.url}/#projects`, "View my projects")}
     subject: `Got it, ${firstName}: your ${call.toLowerCase()} request`,
     html: layout({ preheader: `I'll confirm a time within 24 hours.`, title: "Your intro call request", body }),
     text: `Hi ${firstName},\n\nThanks for requesting a ${call.toLowerCase()}. I'll reply within 24 hours to confirm a time and send a meeting link.\n\nRequested: ${request.visitorTime} (${request.timezone})\nLength: ${siteConfig.introCall.minutes} minutes (free)\n\nTalk soon,\n${siteConfig.name}\n${siteConfig.role}\n\nYou're receiving this because this address was used to request a call on ${siteConfig.url}. If that wasn't you, you can ignore this email.\n`,
+  };
+}
+
+export type Lead = {
+  name: string;
+  email: string;
+  company?: string;
+  goal: string;
+  scope: string;
+  timeline: string;
+  budget: string;
+};
+
+export type LeadAssessment = {
+  fit: "strong" | "possible" | "weak" | "unscored";
+  reason: string;
+  nextStep: string;
+};
+
+const FIT_STYLE: Record<LeadAssessment["fit"], { label: string; color: string }> = {
+  strong: { label: "Strong fit", color: "#34D399" },
+  possible: { label: "Possible fit", color: "#FBBF24" },
+  weak: { label: "Weak fit", color: "#FB7185" },
+  unscored: { label: "Not scored", color: C.muted },
+};
+
+function sectionLabel(text: string): string {
+  return `<p style="margin:24px 0 10px;color:${C.muted};font-size:13px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">${text}</p>`;
+}
+
+function panel(html: string): string {
+  return `<div style="padding:16px 18px;background-color:${C.bg};border:1px solid ${C.border};border-left:3px solid ${C.indigo};border-radius:12px;color:${C.text};font-size:14.5px;line-height:1.65;">${html}</div>`;
+}
+
+function planHtml(plan: ProjectPlan): string {
+  const milestones = plan.milestones
+    .map(
+      (m, i) =>
+        `<p style="margin:${i ? "12px" : "0"} 0 2px;color:${C.strong};font-weight:600;">${i + 1}. ${escapeHtml(m.name)} <span style="color:${C.muted};font-weight:400;">· ~${m.weeks} wk</span></p><p style="margin:0;color:${C.text};">${m.deliverables.map(escapeHtml).join(" · ")}</p>`,
+    )
+    .join("");
+  const components = plan.components
+    .map((c) => `<strong style="color:${C.strong};">${escapeHtml(c.name)}</strong>: ${escapeHtml(c.purpose)}`)
+    .join("<br>");
+  return `${sectionLabel(`Drafted plan · ${escapeHtml(plan.title)}`)}
+${panel(`<p style="margin:0 0 12px;">${escapeHtml(plan.summary)}</p>
+<p style="margin:0 0 12px;"><strong style="color:${C.strong};">Timeline:</strong> ${plan.timelineWeeks.min}–${plan.timelineWeeks.max} weeks · <strong style="color:${C.strong};">Stack:</strong> ${escapeHtml(plan.stack.join(", "))}</p>
+<p style="margin:0 0 12px;">${components}</p>
+${milestones}
+${plan.risks.length ? `<p style="margin:12px 0 0;color:${C.muted};"><strong>Open questions:</strong> ${plan.risks.map(escapeHtml).join(" · ")}</p>` : ""}`)}`;
+}
+
+function planText(plan: ProjectPlan): string {
+  return `\nDrafted plan: ${plan.title}\n${plan.summary}\nTimeline: ${plan.timelineWeeks.min}-${plan.timelineWeeks.max} weeks\nStack: ${plan.stack.join(", ")}\n${plan.milestones
+    .map((m, i) => `${i + 1}. ${m.name} (~${m.weeks} wk): ${m.deliverables.join("; ")}`)
+    .join("\n")}\n${plan.risks.length ? `Open questions: ${plan.risks.join("; ")}\n` : ""}`;
+}
+
+/** New lead from the AI agent, sent to the site owner (includes the private fit check). */
+export function ownerLeadEmail(lead: Lead, assessment: LeadAssessment, plan: ProjectPlan | null, receivedAt: Date): Email {
+  const fit = FIT_STYLE[assessment.fit];
+  const when = receivedAt.toUTCString();
+
+  const body = `
+<p style="margin:0 0 6px;color:${C.cyan};font-size:12px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;">New lead · via AI agent</p>
+<h1 style="margin:0 0 14px;color:${C.strong};font-size:22px;line-height:1.3;">${escapeHtml(lead.name)}${lead.company ? ` · ${escapeHtml(lead.company)}` : ""}</h1>
+<p style="margin:0 0 22px;"><span style="display:inline-block;padding:4px 12px;border-radius:999px;border:1px solid ${fit.color};color:${fit.color};font-size:13px;font-weight:600;">${fit.label}</span>
+<span style="color:${C.muted};font-size:14px;">&nbsp;${escapeHtml(assessment.reason)}</span></p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  ${detailRow("Email", `<a href="mailto:${escapeHtml(lead.email)}" style="color:${C.cyan};text-decoration:none;">${escapeHtml(lead.email)}</a>`)}
+  ${detailRow("Budget", escapeHtml(lead.budget))}
+  ${detailRow("Timeline", escapeHtml(lead.timeline))}
+  ${detailRow("Received", escapeHtml(when))}
+</table>
+${sectionLabel("Goal")}
+${panel(multiline(lead.goal))}
+${sectionLabel("Scope")}
+${panel(multiline(lead.scope))}
+${plan ? planHtml(plan) : ""}
+${sectionLabel("Suggested next step")}
+<p style="margin:0 0 26px;">${escapeHtml(assessment.nextStep)}</p>
+${button(`mailto:${lead.email}?subject=${encodeURIComponent("Re: your project")}`, `Reply to ${escapeHtml(lead.name.split(/\s+/)[0])}`)}
+<p style="margin:18px 0 0;color:${C.dim};font-size:13px;">The fit rating is an automatic first pass and was not shown to the visitor.</p>`;
+
+  return {
+    subject: `New lead (${fit.label.toLowerCase()}): ${lead.name}${lead.company ? `, ${lead.company}` : ""}`,
+    html: layout({ preheader: `${fit.label} · ${lead.goal.slice(0, 100)}`, title: "New lead", body }),
+    text: `New lead via AI agent: ${fit.label}\n${assessment.reason}\n\nName: ${lead.name}\nEmail: ${lead.email}\n${lead.company ? `Company: ${lead.company}\n` : ""}Budget: ${lead.budget}\nTimeline: ${lead.timeline}\nReceived: ${when}\n\nGoal:\n${lead.goal}\n\nScope:\n${lead.scope}\n${plan ? planText(plan) : ""}\nSuggested next step: ${assessment.nextStep}\n`,
+  };
+}
+
+/** Confirmation for the visitor. Repeats none of their free-form text. */
+export function visitorLeadEmail(lead: Lead): Email {
+  const firstName = lead.name.trim().split(/\s+/)[0];
+  const ownerFirst = siteConfig.name.split(" ")[0];
+
+  const body = `
+<h1 style="margin:0 0 18px;color:${C.strong};font-size:22px;line-height:1.3;">Thanks, ${escapeHtml(firstName)}! I’ve got your project details.</h1>
+<p style="margin:0 0 16px;">I’ll read through everything personally and get back to you within <strong style="color:${C.strong};">24 hours</strong> with my thoughts and next steps.</p>
+<p style="margin:0 0 24px;">If you’d like to talk it through sooner, you can book a free 30-minute intro call any time.</p>
+${button(`${siteConfig.url}/#contact`, "Get in touch")}
+<p style="margin:28px 0 0;">Talk soon,<br><strong style="color:${C.strong};">${escapeHtml(siteConfig.name)}</strong><br><span style="color:${C.muted};font-size:14px;">${escapeHtml(siteConfig.role)}</span></p>
+<p style="margin:24px 0 0;padding-top:18px;border-top:1px solid ${C.border};color:${C.dim};font-size:12.5px;">You’re receiving this because this address was used with the AI assistant on ${escapeHtml(siteConfig.url.replace(/^https?:\/\//, ""))}. If that wasn’t you, you can safely ignore this email.</p>`;
+
+  return {
+    subject: `Thanks, ${firstName}: ${ownerFirst} has your project details`,
+    html: layout({ preheader: `${ownerFirst} will reply within 24 hours.`, title: "Your project details", body }),
+    text: `Hi ${firstName},\n\nThanks! I've got your project details and will reply within 24 hours with my thoughts and next steps.\n\nTalk soon,\n${siteConfig.name}\n${siteConfig.role}\n\nYou're receiving this because this address was used with the AI assistant on ${siteConfig.url}. If that wasn't you, you can ignore this email.\n`,
   };
 }

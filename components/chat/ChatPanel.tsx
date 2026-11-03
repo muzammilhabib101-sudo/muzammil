@@ -5,15 +5,18 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalRespons
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { assistantConfig } from "@/lib/assistant";
-import type { AssistantUIMessage } from "@/lib/assistant-tools";
+import type { PortfolioAgentUIMessage } from "@/lib/agent/agent";
 import { siteConfig } from "@/lib/site";
 import { browserTimeZone } from "@/lib/timezone";
 import { cn, withBasePath } from "@/lib/utils";
 import styles from "./Chat.module.css";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { AppointmentCard, BookingOptionsCard } from "./ChatToolCards";
+import { AppointmentCard, BookingOptionsCard, MeetingCard, SlotsCard } from "./cards/BookingCards";
+import { LeadCard, ProposalCard } from "./cards/LeadCards";
+import { ProjectsCard } from "./cards/ProjectCards";
+import { clearSavedChat, loadSavedChat, useChatMemory } from "./useChatMemory";
 
-const transport = new DefaultChatTransport<AssistantUIMessage>({
+const transport = new DefaultChatTransport<PortfolioAgentUIMessage>({
   api: withBasePath("/api/chat/"),
   // Lets the assistant read "Tuesday at 3pm" in the visitor's own timezone.
   body: () => ({ timezone: browserTimeZone() }),
@@ -22,9 +25,12 @@ const transport = new DefaultChatTransport<AssistantUIMessage>({
 type ChatPanelProps = { id: string; open: boolean; onClose: () => void };
 
 /** True once a message has something to show: text or one of our tool cards. */
-function hasVisibleContent(message: AssistantUIMessage): boolean {
+function hasVisibleContent(message: PortfolioAgentUIMessage): boolean {
   return message.parts.some((part) => (part.type === "text" ? part.text.trim() !== "" : part.type.startsWith("tool-")));
 }
+
+/** Tools whose success sends an email or books a meeting: never offer to redo those turns. */
+const SIDE_EFFECT_TOOLS = new Set(["tool-submitLead", "tool-bookMeeting", "tool-requestAppointment"]);
 
 /** Surfaces the `{ error }` message our route returns; anything else gets a generic apology. */
 function errorText(error: Error): string {
@@ -37,12 +43,16 @@ function errorText(error: Error): string {
 
 export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  // The panel only renders in the browser (ssr: false), so storage is safe to read here.
+  const [savedMessages] = useState(loadSavedChat);
   const { messages, sendMessage, status, stop, error, regenerate, setMessages, addToolApprovalResponse } =
-    useChat<AssistantUIMessage>({
+    useChat<PortfolioAgentUIMessage>({
       transport,
-      // After the visitor approves or declines a booking request, let the model continue.
+      messages: savedMessages,
+      // After the visitor approves or declines a card (lead, booking), let the agent continue.
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     });
+  useChatMemory(messages, status);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
@@ -50,6 +60,10 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
   const busy = status === "submitted" || status === "streaming";
   const last = messages.at(-1);
   const thinking = busy && (last?.role !== "assistant" || !hasVisibleContent(last));
+  // If the turn already sent or booked something, "Try again" would redo it, so don't offer it.
+  const actionDone =
+    last?.role === "assistant" &&
+    last.parts.some((part) => SIDE_EFFECT_TOOLS.has(part.type) && "state" in part && part.state === "output-available");
 
   useEffect(() => {
     if (open) inputRef.current?.focus({ preventScroll: true });
@@ -84,8 +98,18 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
   const resetChat = () => {
     void stop();
     setMessages([]);
+    clearSavedChat();
     setInput("");
     inputRef.current?.focus();
+  };
+
+  const cardActions = {
+    onAction: send,
+    onApprovalResponse: (response: Parameters<typeof addToolApprovalResponse>[0]) => {
+      stickToBottom.current = true;
+      return addToolApprovalResponse(response);
+    },
+    disabled: busy,
   };
 
   return (
@@ -105,7 +129,7 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
           <h2>{assistantConfig.name}</h2>
           <p>
             <span className="pulse-dot" aria-hidden="true" />
-            Online · Powered by Gemini
+            Online · AI agent · Powered by Gemini
           </p>
         </div>
         <button
@@ -165,27 +189,20 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
                     <ChatMarkdown text={part.text} />
                   </div>
                 );
+              case "tool-showProjects":
+                return <ProjectsCard key={key} part={part} />;
+              case "tool-draftProjectPlan":
+                return <ProposalCard key={key} part={part} {...cardActions} />;
+              case "tool-submitLead":
+                return <LeadCard key={key} part={part} {...cardActions} />;
               case "tool-getBookingOptions":
-                return (
-                  <BookingOptionsCard
-                    key={key}
-                    part={part}
-                    disabled={busy}
-                    onRequestInChat={() => send("I'd like you to send a booking request for me.")}
-                  />
-                );
+                return <BookingOptionsCard key={key} part={part} {...cardActions} />;
+              case "tool-checkAvailability":
+                return <SlotsCard key={key} part={part} {...cardActions} />;
+              case "tool-bookMeeting":
+                return <MeetingCard key={key} part={part} {...cardActions} />;
               case "tool-requestAppointment":
-                return (
-                  <AppointmentCard
-                    key={key}
-                    part={part}
-                    disabled={busy}
-                    onApprovalResponse={(response) => {
-                      stickToBottom.current = true;
-                      return addToolApprovalResponse(response);
-                    }}
-                  />
-                );
+                return <AppointmentCard key={key} part={part} {...cardActions} />;
               default:
                 return null;
             }
@@ -202,11 +219,17 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
 
         {error && !busy && (
           <div className={styles.error} role="alert">
-            <p>{errorText(error)}</p>
-            <button type="button" className={styles.chip} onClick={() => void regenerate()}>
-              <Icon name="refresh" size={14} />
-              Try again
-            </button>
+            {actionDone ? (
+              <p>That went through, but I couldn’t finish my reply. Feel free to ask your next question.</p>
+            ) : (
+              <>
+                <p>{errorText(error)}</p>
+                <button type="button" className={styles.chip} onClick={() => void regenerate()}>
+                  <Icon name="refresh" size={14} />
+                  Try again
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -221,7 +244,7 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
           rows={1}
           value={input}
           maxLength={assistantConfig.maxMessageChars}
-          placeholder="Ask about skills, projects, availability…"
+          placeholder="Ask about projects, your idea, or booking a call…"
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={handleInputKeyDown}
         />
@@ -235,6 +258,7 @@ export function ChatPanel({ id, open, onClose }: ChatPanelProps) {
           </button>
         )}
       </form>
+      <p className={styles.memoryNote}>Chat saved on this device · the refresh button starts over</p>
     </section>
   );
 }

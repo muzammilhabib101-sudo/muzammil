@@ -86,6 +86,8 @@ export type Project = {
   image?: `/${string}`;
   /** Live deployment. */
   url?: string;
+  /** Optional deeper write-up the AI agent can share (not shown on the page). */
+  caseStudy?: { problem: string; approach: string; outcome: string };
 };
 
 export const projectsSection: SectionIntro = {

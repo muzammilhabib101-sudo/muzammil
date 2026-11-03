@@ -1,36 +1,25 @@
-import { type InferUITools, tool, type UIDataTypes, type UIMessage } from "ai";
+import { tool } from "ai";
 import { z } from "zod";
+import { type AgentContext, bookingUrl, cleanText, firstName, oneLine } from "@/lib/agent/context";
+import { isCalendlyConfigured } from "@/lib/calendly";
 import { ownerAppointmentEmail, visitorAppointmentEmail } from "@/lib/email-templates";
 import { getMailer } from "@/lib/mailer";
-import { MAIL_RATE_LIMIT, rateLimited, stripControlChars } from "@/lib/rate-limit";
+import { MAIL_RATE_LIMIT, rateLimited } from "@/lib/rate-limit";
 import { siteConfig } from "@/lib/site";
 import { formatInZone, zonedTimeToUtc } from "@/lib/timezone";
 
-/*
- * Server-side tools for the portfolio assistant. The client only imports the
- * types at the bottom, so nothing here (SMTP, env vars) reaches the browser.
- */
+const call = siteConfig.introCall.name.toLowerCase();
 
-/** Calendly / Cal.com link for instant booking. Optional; https only. */
-function bookingUrl(): string | null {
-  const url = process.env.BOOKING_URL?.trim();
-  return url && /^https:\/\//i.test(url) ? url : null;
-}
-
-/** Single-line value safe for email headers and subjects. */
-function oneLine(value: string): string {
-  return stripControlChars(value).replace(/[\r\n]+/g, " ").trim();
-}
-
-export function createAssistantTools({ ip }: { ip: string }) {
+export function createBookingTools({ ip }: AgentContext) {
   return {
     getBookingOptions: tool({
-      description: `Show the visitor every way to contact ${siteConfig.name} and book a ${siteConfig.introCall.name.toLowerCase()}. Call it whenever the visitor asks how to reach him, hire him, talk, schedule or book a meeting. The UI renders the result as a card, so don't repeat the links in your reply.`,
+      description: `Show the visitor every way to contact ${siteConfig.name} and book a ${call}. Call it whenever the visitor asks how to reach him, hire him, talk, schedule or book a meeting. The UI renders the result as a card, so don't repeat the links in your reply.`,
       inputSchema: z.object({}),
       execute: async () => ({
         call: siteConfig.introCall,
         bookingUrl: bookingUrl(),
         ownerTimeZone: siteConfig.timezone,
+        canBookInChat: isCalendlyConfigured(),
         canRequestInChat: getMailer() !== null,
         responseTime: "within 24 hours",
         contact: {
@@ -44,7 +33,7 @@ export function createAssistantTools({ ip }: { ip: string }) {
     }),
 
     requestAppointment: tool({
-      description: `Send ${siteConfig.name} a request for a ${siteConfig.introCall.name.toLowerCase()} and email the visitor a confirmation. Only call it once you have the visitor's name, email, preferred date/time and timezone. The visitor reviews and approves the details in the UI before anything is sent.`,
+      description: `Fallback when live booking isn't available: send ${siteConfig.name} a request for a ${call} by email and email the visitor a confirmation. Only call it once you have the visitor's name, email, preferred date/time and timezone. The visitor reviews and approves the details in the UI before anything is sent.`,
       inputSchema: z
         .object({
           name: z.string().min(2).max(80).describe("The visitor's full name."),
@@ -81,7 +70,7 @@ export function createAssistantTools({ ip }: { ip: string }) {
           visitorTime: formatInZone(start, input.timezone),
           ownerTime: formatInZone(start, siteConfig.timezone),
           timezone: input.timezone,
-          notes: input.notes ? stripControlChars(input.notes).trim() || undefined : undefined,
+          notes: cleanText(input.notes),
         };
         const { transporter, config } = mailer;
 
@@ -112,12 +101,9 @@ export function createAssistantTools({ ip }: { ip: string }) {
         return {
           status: "sent" as const,
           // Guidance for the model's follow-up reply; the UI shows its own success card.
-          note: `Already sent; nothing left to review. ${siteConfig.name.split(" ")[0]} will confirm by email within 24 hours.`,
+          note: `Already sent; nothing left to review. ${firstName(siteConfig.name)} will confirm by email within 24 hours.`,
         };
       },
     }),
   };
 }
-
-export type AssistantTools = ReturnType<typeof createAssistantTools>;
-export type AssistantUIMessage = UIMessage<unknown, UIDataTypes, InferUITools<AssistantTools>>;
