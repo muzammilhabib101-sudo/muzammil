@@ -103,15 +103,6 @@ export const projectsSection: SectionIntro = {
 
 export const projects: Project[] = [
   {
-    art: "quran",
-    title: "Quranic Arabic Language Course",
-    description:
-      "A bilingual (Urdu & English) learning platform that teaches the Arabic of the Quran word by word — roots, patterns and verb anatomy — with spaced-repetition practice, authentic recitation audio, a searchable dictionary and offline-friendly progress tracking.",
-    tags: ["Next.js", "TypeScript", "Spaced Repetition", "i18n · RTL"],
-    image: "/projects/quranic-arabic.png",
-    url: "https://quranic-arabic-language.vercel.app",
-  },
-  {
     art: "agents",
     title: "Autonomous Multi-Agent Research Assistant",
     description:
@@ -131,6 +122,15 @@ export const projects: Project[] = [
     description:
       "An event-driven agent that listens to webhooks, connects business tools over REST, and executes multi-step workflows with retries and audit logging.",
     tags: ["Python", "REST APIs", "Webhooks"],
+  },
+  {
+    art: "quran",
+    title: "Quranic Arabic Language Course",
+    description:
+      "A bilingual (Urdu & English) learning platform that teaches the Arabic of the Quran word by word — roots, patterns and verb anatomy — with spaced-repetition practice, authentic recitation audio, a searchable dictionary and offline-friendly progress tracking.",
+    tags: ["Next.js", "TypeScript", "Spaced Repetition", "i18n · RTL"],
+    image: "/projects/quranic-arabic.png",
+    url: "https://quranic-arabic-language.vercel.app",
   },
   {
     art: "game",
