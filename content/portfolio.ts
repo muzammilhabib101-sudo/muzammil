@@ -129,7 +129,8 @@ export const projects: Project[] = [
     description:
       "A bilingual (Urdu & English) learning platform that teaches the Arabic of the Quran word by word — roots, patterns and verb anatomy — with spaced-repetition practice, authentic recitation audio, a searchable dictionary and offline-friendly progress tracking.",
     tags: ["Next.js", "TypeScript", "Spaced Repetition", "i18n · RTL"],
-    image: "/projects/quranic-arabic.png",
+    image: "/projects/quranic-arabic-cover.jpg",
+    coverArt: true,
     url: "https://quranic-arabic-language.vercel.app",
   },
   {
