@@ -29,6 +29,12 @@ const ART: Record<ProjectArtKind, ReactNode> = {
       <path d="M100 42V22h58v20" strokeDasharray="3 4" />
     </>
   ),
+  game: (
+    <>
+      <path d="M44 24h26l-4 66H48ZM87 24h26l-4 66H91ZM130 24h26l-4 66h-18Z" />
+      <path d="M46 52h22M88 38h24M133 66h20" strokeDasharray="3 4" />
+    </>
+  ),
   quran: (
     <>
       <path d="M100 30c-16-10-38-12-60-8v68c22-4 44-2 60 8 16-10 38-12 60-8V22c-22-4-44-2-60 8Z" />
