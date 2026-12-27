@@ -75,17 +75,21 @@ export const stack: StackGroup[] = [
   { index: "C", title: "Automation & DevOps", items: ["GitHub Actions", "Git", "Docker", "Webhooks", "REST APIs"] },
 ];
 
-export type ProjectArt = "agents" | "review" | "pipeline" | "quran";
+export type ProjectArt = "agents" | "review" | "pipeline" | "quran" | "game";
 
 export type Project = {
   art: ProjectArt;
   title: string;
   description: string;
   tags: string[];
-  /** Screenshot in `public/`; replaces the line-art illustration and makes the card full-width. */
-  image?: `/${string}`;
+  /** Screenshot in `public/` or an absolute URL; replaces the line-art illustration and makes the card full-width. */
+  image?: `/${string}` | `https://${string}`;
+  /** Set for poster-style artwork, so the card fits the whole picture instead of cropping it like a screenshot. */
+  coverArt?: boolean;
   /** Live deployment. */
   url?: string;
+  /** Text of the live link; defaults to "View live site". */
+  urlLabel?: string;
   /** Optional deeper write-up the AI agent can share (not shown on the page). */
   caseStudy?: { problem: string; approach: string; outcome: string };
 };
@@ -127,6 +131,17 @@ export const projects: Project[] = [
     description:
       "An event-driven agent that listens to webhooks, connects business tools over REST, and executes multi-step workflows with retries and audit logging.",
     tags: ["Python", "REST APIs", "Webhooks"],
+  },
+  {
+    art: "game",
+    title: "Juice Bar Sort — Puzzle Game",
+    description:
+      "I build games too. Juice Bar Sort is a 2D color-sorting puzzle with 30 solvable levels, star ratings, undo and hints, automatic progress saving, music and sound effects. It is published on itch.io: play it free in the browser, or download it for Windows and Android.",
+    tags: ["Game Development", "2D Puzzle", "Web", "Windows", "Android"],
+    image: "https://img.itch.zone/aW1nLzM1MDAzOTcyLnBuZw==/original/Ef39%2B7.png",
+    coverArt: true,
+    url: "https://muzammilhabib101-sudo.itch.io/juice-bar-sort",
+    urlLabel: "Play the game",
   },
 ];
 

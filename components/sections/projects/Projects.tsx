@@ -21,11 +21,11 @@ export function Projects() {
               className={cn("glass", styles.project, project.image && styles.featured)}
               data-reveal
             >
-              <div className={cn(styles.art, styles[project.art], project.image && styles.shot)}>
+              <div className={cn(styles.art, styles[project.art], project.image && styles.shot, project.coverArt && styles.cover)}>
                 {project.image ? (
                   <Image
                     src={withBasePath(project.image)}
-                    alt={`${project.title} — home screen`}
+                    alt={project.coverArt ? `${project.title} cover art` : `${project.title} — home screen`}
                     fill
                     sizes="(max-width: 900px) 100vw, 640px"
                   />
@@ -41,7 +41,7 @@ export function Projects() {
                 <div className={styles.links}>
                   {project.url && (
                     <a href={project.url} className={styles.link} target="_blank" rel="noopener noreferrer">
-                      View live site <span aria-hidden="true">↗</span>
+                      {project.urlLabel ?? "View live site"} <span aria-hidden="true">↗</span>
                     </a>
                   )}
                   <a href="#contact" className={styles.link}>
