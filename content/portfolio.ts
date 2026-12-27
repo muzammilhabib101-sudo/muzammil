@@ -143,6 +143,17 @@ export const projects: Project[] = [
     url: "https://muzammilhabib101-sudo.itch.io/juice-bar-sort",
     urlLabel: "Play the game",
   },
+  {
+    art: "game",
+    title: "Bazaar Blocks — Block Puzzle Game",
+    description:
+      "A block puzzle set in a night market: fit blocks of fruit and vegetables into the crate, fill rows and columns, and sell everything in them. It has 40 levels with customer orders and star ratings, an endless mode with a best score, and automatic progress saving. Play it free in the browser, or download it for Windows and Android.",
+    tags: ["Game Development", "Block Puzzle", "Web", "Windows", "Android"],
+    image: "https://img.itch.zone/aW1nLzM1MDA3NDY5LnBuZw==/original/%2FYr4hF.png",
+    coverArt: true,
+    url: "https://muzammilhabib101-sudo.itch.io/bazaar-blocks",
+    urlLabel: "Play the game",
+  },
 ];
 
 export const contactSection = {
